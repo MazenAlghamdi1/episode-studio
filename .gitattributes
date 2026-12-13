@@ -1,0 +1,7 @@
+# Batch files are stored exactly as written (CRLF), so a raw download from GitHub runs in cmd.exe
+*.bat -text
+*.cs  text eol=lf
+*.html text eol=lf
+*.py  text eol=lf
+*.md  text eol=lf
+*.png binary

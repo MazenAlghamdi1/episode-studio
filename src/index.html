@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Episode Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#1D2030;
+    --card:#252938;
+    --card2:#2B3042;
+    --line:#363B50;
+    --text:#E4E2EC;
+    --dim:#9B9DB2;
+    --track:#353A4F;
+    --accent:#9DB7E8;
+    --accent-ink:#1D2030;
+    --cut:#C98B98;
+    --ok:#93C5A4;
+    --warn:#D9A07C;
+    --r:14px;
+  }
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  html{background:var(--bg)}
+  body{margin:0;color:var(--text);font-family:"Nunito","Segoe UI",system-ui,sans-serif;font-size:15px;line-height:1.6;
+       font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;min-height:100vh;
+       background:radial-gradient(rgba(255,255,255,.035) 1px, transparent 1.5px) 0 0/16px 16px, var(--bg);background-attachment:fixed}
+  body::before{content:"";position:fixed;right:80px;top:52px;width:92px;height:92px;border-radius:50%;pointer-events:none;
+       box-shadow:18px 12px 0 0 rgba(236,226,206,.55), 18px 12px 50px 6px rgba(236,226,206,.08)}
+  .wrap{max-width:800px;margin:0 auto;padding:48px 22px 90px}
+  button{font:inherit;cursor:pointer;border:0;color:inherit;background:none;border-radius:10px}
+  button:focus-visible,.tog input:focus-visible+span,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+  button:disabled{cursor:not-allowed;opacity:.45}
+
+  header{margin-bottom:28px}
+  h1{font-size:40px;line-height:1.1;font-weight:800;margin:0;letter-spacing:-.01em}
+  .sub{color:var(--dim);margin:10px 0 0;max-width:56ch}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--r)}
+
+  /* settings */
+  .setup{padding:18px 22px 20px}
+  .folder{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  .folder>div{flex:1;min-width:200px}
+  .lab{font-size:12.5px;color:var(--dim);display:block}
+  .path{font-weight:700;word-break:break-all}
+  .path.empty{color:var(--dim);font-weight:400}
+  .btn-line{border:1.5px solid var(--line);padding:8px 16px;font-weight:700;transition:background .15s,border-color .15s}
+  .btn-line:hover:not(:disabled){background:var(--card2);border-color:var(--dim)}
+  .opts{display:flex;flex-wrap:wrap;gap:12px 26px;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+  .tog{display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none}
+  .tog input{position:absolute;opacity:0;width:1px;height:1px}
+  .tog span.box{width:38px;height:22px;border-radius:22px;background:var(--track);position:relative;transition:background .15s}
+  .tog span.box::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--text);transition:left .15s}
+  .tog input:checked+span.box{background:var(--accent)}
+  .tog input:checked+span.box::after{left:19px;background:var(--accent-ink)}
+  .tog input:disabled+span.box{opacity:.5}
+  .speed{display:flex;align-items:center;gap:10px;margin-left:auto}
+  .seg{display:flex;background:var(--bg);border-radius:10px;padding:3px}
+  .seg button{width:34px;height:28px;border-radius:8px;font-weight:700;color:var(--dim)}
+  .seg button[aria-pressed="true"]{background:var(--card2);color:var(--text);box-shadow:0 0 0 1px var(--line)}
+
+  /* hero */
+  .hero{margin-top:22px;padding:26px 26px 24px}
+  .line{font-size:24px;font-weight:800;line-height:1.35;margin:0 0 18px;min-height:1.35em}
+  .gauge-row{display:flex;align-items:center;gap:16px}
+  .bar{flex:1;height:12px;border-radius:12px;background:var(--track);overflow:hidden}
+  .bar>i{display:block;height:100%;width:0;border-radius:12px;background:var(--accent);transition:width .8s ease}
+  .pct{font-size:20px;font-weight:800;min-width:3.2em;text-align:right}
+  .meta{display:flex;flex-wrap:wrap;gap:6px 22px;color:var(--dim);margin-top:12px}
+  .meta b{color:var(--text);font-weight:700}
+  .steps{display:flex;gap:8px;flex-wrap:wrap;margin:20px 0 0;padding:0;list-style:none}
+  .steps li{display:flex;align-items:center;gap:8px;padding:5px 13px 5px 6px;border-radius:999px;background:var(--bg);color:var(--dim);font-size:14px}
+  .steps li b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--track);color:var(--text);font-size:12px}
+  .steps li.now{background:var(--card2);color:var(--text);box-shadow:0 0 0 1px var(--accent)}
+  .steps li.now b{background:var(--accent);color:var(--accent-ink)}
+  .steps li.done{color:var(--ok)}
+  .steps li.done b{background:var(--ok);color:var(--accent-ink)}
+  .stepnote{color:var(--dim);font-size:14px;margin:10px 0 0;max-width:64ch}
+  .actions{display:flex;gap:12px;margin-top:22px;flex-wrap:wrap;align-items:center}
+  .btn-main{background:var(--accent);color:var(--accent-ink);font-size:16px;font-weight:800;padding:11px 30px;transition:filter .15s}
+  .btn-main:hover:not(:disabled){filter:brightness(1.08)}
+  .btn-stop{background:var(--card2);color:var(--text);box-shadow:inset 0 0 0 1.5px var(--cut)}
+  .btn-soft{border:1.5px solid var(--line);padding:9px 18px;font-weight:700}
+  .btn-soft:hover{background:var(--card2)}
+
+  /* episodes */
+  .eps-head{display:flex;justify-content:space-between;align-items:flex-end;margin:40px 0 12px;gap:12px;flex-wrap:wrap}
+  .eps-head h2{font-size:20px;font-weight:800;margin:0}
+  .legend{display:flex;gap:16px;color:var(--dim);font-size:13px}
+  .legend i{display:inline-block;width:18px;height:9px;border-radius:5px;vertical-align:middle;margin-right:6px}
+  .lg-keep{background:var(--accent)}
+  .lg-cut{background:repeating-linear-gradient(135deg,var(--cut) 0 2px,transparent 2px 5px);box-shadow:inset 0 0 0 1px var(--cut)}
+  .eplist{display:grid;gap:8px}
+  .ep{display:grid;grid-template-columns:64px 1fr 170px;gap:2px 16px;align-items:center;padding:12px 18px 12px 10px;
+      background:var(--card);border:1px solid var(--line);border-radius:12px}
+  .ep.is-now{background:var(--card2);border-color:#4A5576}
+  .ep .num{grid-row:1/3;font-size:26px;font-weight:800;line-height:1;text-align:center;color:var(--dim)}
+  .ep.is-now .num{color:var(--accent)}
+  .ep.is-ok .num{color:var(--text)}
+  .ep .st{font-size:13.5px;color:var(--dim);text-align:right}
+  .ep .st.ok{color:var(--ok);font-weight:700}
+  .ep .st.bad{color:var(--warn);font-weight:700}
+  .ep .st.now{color:var(--accent);font-weight:700}
+  .strip{position:relative;height:9px;border-radius:9px;background:var(--bg);overflow:hidden}
+  .strip .seg-keep{position:absolute;top:0;bottom:0;background:var(--track)}
+  .strip .seg-keep>i{position:absolute;top:0;bottom:0;left:0;background:var(--accent);transition:width .8s ease}
+  .strip .seg-cut{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,var(--cut) 0 2px,rgba(201,139,152,.15) 2px 5px)}
+  .ep .times{grid-column:2/4;font-size:12.5px;color:var(--dim);display:flex;gap:14px;flex-wrap:wrap}
+  .empty-eps{color:var(--dim);padding:22px 20px;border:1.5px dashed var(--line);border-radius:12px;margin:0}
+
+  details{margin-top:36px}
+  summary{cursor:pointer;color:var(--dim);font-weight:600}
+  pre{background:#181A27;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:12px;color:#B9BBCF;
+      max-height:260px;overflow:auto;white-space:pre-wrap;margin:10px 0 0;font-family:Consolas,monospace}
+  .gone{position:fixed;inset:auto 20px 20px 20px;background:var(--card2);color:var(--text);border:1px solid var(--warn);
+        border-radius:12px;padding:14px 18px;font-weight:600;display:none}
+  @media (max-width:640px){
+    h1{font-size:32px}
+    body::before{display:none}
+    .ep{grid-template-columns:48px 1fr}
+    .ep .num{font-size:22px}
+    .ep .st{grid-column:2/3;text-align:left}
+    .ep .times{grid-column:1/-1}
+    .speed{margin-left:0}
+  }
+  @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <h1>Episode Studio</h1>
+    <p class="sub">Cuts the opening and ending, upscales every episode to 1440p with AI, and joins them into one video in order. Stop anytime; it picks up where it left off.</p>
+  </header>
+
+  <section class="card setup" aria-label="Settings">
+    <div class="folder">
+      <div><span class="lab">Episodes folder</span><div id="path" class="path empty">No folder chosen</div></div>
+      <button id="pick" class="btn-line">Choose folder</button>
+    </div>
+    <div class="opts">
+      <label class="tog"><input type="checkbox" id="o-op" checked><span class="box"></span>Cut opening</label>
+      <label class="tog"><input type="checkbox" id="o-ed" checked><span class="box"></span>Cut ending &amp; after</label>
+      <label class="tog"><input type="checkbox" id="o-join" checked><span class="box"></span>Join into one video</label>
+      <div class="speed">
+        <span>Parts at once</span>
+        <div class="seg" role="group" aria-label="Parts at once">
+          <button data-w="1" aria-pressed="false">1</button>
+          <button data-w="2" aria-pressed="true">2</button>
+          <button data-w="3" aria-pressed="false">3</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card hero" aria-live="polite">
+    <p id="line" class="line">Choose your episodes folder to begin</p>
+    <div class="gauge-row">
+      <div class="bar" role="progressbar" aria-label="Overall progress" aria-valuemin="0" aria-valuemax="100" id="gauge"><i id="obar"></i></div>
+      <div class="pct" id="pct">0%</div>
+    </div>
+    <div class="meta" id="meta"></div>
+    <ol class="steps" id="steps" hidden>
+      <li><b>1</b>Cut &amp; prepare</li>
+      <li><b>2</b>Split into parts</li>
+      <li><b>3</b>Upscale</li>
+      <li><b>4</b>Assemble &amp; save</li>
+    </ol>
+    <p class="stepnote" id="stepnote"></p>
+    <div class="actions">
+      <button id="go" class="btn-main" disabled>Start</button>
+      <button id="play" class="btn-soft" hidden>Play video</button>
+      <button id="open" class="btn-soft" hidden>Open folder</button>
+    </div>
+  </section>
+
+  <div class="eps-head">
+    <h2>Episodes</h2>
+    <div class="legend"><span><i class="lg-keep"></i>Kept</span><span><i class="lg-cut"></i>Cut</span></div>
+  </div>
+  <section id="eps" class="eplist"><p class="empty-eps">Your episodes will show up here once you choose a folder.</p></section>
+
+  <details><summary>Details</summary><pre id="log"></pre></details>
+</main>
+<div class="gone" id="gone">The tool is closed. Run the tool file again to continue.</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let S = null, workers = 2, busy = false;
+
+const ST = {
+  waiting:  ["Waiting", ""],
+  listening:["Listening", "now"],
+  prep:     ["Cutting & preparing", "now"],
+  split:    ["Splitting", "now"],
+  upscale:  ["Upscaling", "now"],
+  assemble: ["Assembling", "now"],
+  done:     ["Ready", "ok"],
+  failed:   ["Failed", "bad"],
+  stopped:  ["Paused", ""]
+};
+
+function fmt(t){ if(t==null||t<0) return "--"; const m=Math.floor(t/60), s=Math.floor(t%60); return m+":"+String(s).padStart(2,"0"); }
+function mins(m){ if(m==null||m<0) return null; if(m<60) return Math.ceil(m)+" min"; const h=Math.floor(m/60), r=Math.round(m%60); return h+" h"+(r?" "+r+" min":""); }
+function epNum(n){ const m=n.match(/-\s*(\d+)/); return m? m[1] : n.replace(/\.[^.]+$/,""); }
+function esc(s){ return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+async function api(path, body){
+  const r = await fetch(path, {method: body===undefined?"GET":"POST", body: body===undefined?undefined:body});
+  return r.json();
+}
+
+function strip(e){
+  const d = e.dur>0 ? e.dur : 1, pct = x => (x/d*100);
+  const segs = [];
+  const opS = e.op ? e.op[0] : -1, opE = e.op ? e.op[1] : -1, edS = e.ed!=null ? e.ed : -1;
+  let t = 0;
+  if(opS>=0){ segs.push([0,opS,"k"]); segs.push([opS,opE,"c"]); t=opE; }
+  if(edS>=0){ segs.push([t,edS,"k"]); segs.push([edS,d,"c"]); } else segs.push([t,d,"k"]);
+  const kept = segs.filter(s=>s[2]==="k").reduce((a,s)=>a+(s[1]-s[0]),0) || 1;
+  let left = (e.status==="done"?1:(e.p||0))*kept, html = "";
+  for(const [a,b,k] of segs){
+    if(b<=a) continue;
+    const style = `left:${pct(a)}%;width:${pct(b-a)}%`;
+    if(k==="c") html += `<div class="seg-cut" style="${style}"></div>`;
+    else { const len=b-a, f=Math.max(0,Math.min(len,left)); left-=f;
+           html += `<div class="seg-keep" style="${style}"><i style="width:${f/len*100}%"></i></div>`; }
+  }
+  return `<div class="strip" aria-hidden="true">${html}</div>`;
+}
+
+function render(){
+  if(!S) return;
+  const running = S.running;
+  $("#path").textContent = S.folder || "No folder chosen";
+  $("#path").classList.toggle("empty", !S.folder);
+  $("#pick").disabled = running;
+  for(const id of ["#o-op","#o-ed","#o-join"]) $(id).disabled = running;
+  document.querySelectorAll(".seg button").forEach(b=>{ b.disabled = running;
+    b.setAttribute("aria-pressed", String(+b.dataset.w === (running ? S.opts.workers : workers))); });
+  if(running){ $("#o-op").checked=S.opts.cutop; $("#o-ed").checked=S.opts.cuted; $("#o-join").checked=S.opts.join; }
+
+  const n = S.eps.length, done = S.eps.filter(e=>e.status==="done").length;
+  const cur = S.eps.findIndex(e=>ST[e.status] && ST[e.status][1]==="now");
+  let line;
+  switch(S.phase){
+    case "analyzing": line = "Finding the opening and ending in each episode"; break;
+    case "working":   line = cur>=0 ? `Episode ${epNum(S.eps[cur].name)} · ${ST[S.eps[cur].status][0]}` : `${done} of ${n} ready`; break;
+    case "joining":   line = "Joining everything into one video"; break;
+    case "done":      line = S.joined ? "All done. Every episode is in one video" : `All done. ${done} of ${n} ready`; break;
+    case "stopped":   line = "Paused. Press Continue to pick up where it left off"; break;
+    case "error":     line = (S.msg && S.msg!=="failed") ? S.msg : "Something went wrong. Check Details below"; break;
+    default:          line = !S.folder ? "Choose your episodes folder to begin"
+                         : n===0 ? "No episodes found in this folder"
+                         : n===1 ? "Only one episode. Cutting needs two or more from the same arc"
+                         : `${n} episodes ready to go`;
+  }
+  $("#line").textContent = line;
+  const totalP = S.phase==="done" ? 1 : (n ? S.eps.reduce((a,e)=>a+(e.status==="done"?1:(e.p||0)),0)/n : 0);
+  const pc = Math.floor(totalP*100);
+  $("#obar").style.width = (totalP*100)+"%";
+  $("#pct").textContent = pc+"%";
+  $("#gauge").setAttribute("aria-valuenow", pc);
+
+  const meta = [];
+  if(running && mins(S.eta)) meta.push(`About <b>${mins(S.eta)}</b> left${S.guess ? " (first guess, gets sharper after a few parts)" : ""}`);
+  if(running && S.elapsed>60) meta.push(`Running for <b>${mins(S.elapsed/60)}</b>`);
+  if(running && S.fps>0) meta.push(`<b>${S.fps.toFixed(1)}</b> frames/s`);
+  if(n) meta.push(`<b>${done}</b> of <b>${n}</b> episodes ready`);
+  $("#meta").innerHTML = meta.map(m=>`<span>${m}</span>`).join("");
+
+  const w = running ? S.opts.workers : workers;
+  const NOTE = {
+    listening: "Listening to the first and last 8 minutes of each episode to find the opening and ending.",
+    prep: "Removing the opening, the ending and everything after it, then preparing a clean 720p copy. About a minute.",
+    split: "Splitting the episode into one-minute parts, so a stop only loses the part in progress. About a minute.",
+    upscale: `AI redraws every frame at 1440p, ${w===1?"one part":w+" parts"} at a time. This is the longest step.`,
+    assemble: "Putting the parts back together, adding the audio, checking the episode is complete, then saving."
+  };
+  const order = ["prep","split","upscale","assemble"];
+  const curEp = cur>=0 ? S.eps[cur] : null;
+  const showSteps = running && curEp && order.includes(curEp.status);
+  $("#steps").hidden = !showSteps;
+  if(showSteps){
+    const i = order.indexOf(curEp.status);
+    document.querySelectorAll("#steps li").forEach((li,k)=>{ li.className = k<i ? "done" : (k===i ? "now" : ""); });
+  }
+  $("#stepnote").textContent = running && curEp ? (NOTE[curEp.status]||"") : (running && S.phase==="analyzing" ? NOTE.listening : "");
+
+  const go = $("#go");
+  go.textContent = running ? "Stop" : (S.phase==="stopped" ? "Continue" : "Start");
+  go.classList.toggle("btn-stop", running);
+  go.disabled = busy || (!running && (!S.folder || n===0));
+  const allDone = !running && n>0 && done===n && (S.joined || !S.opts.join || n<2);
+  go.hidden = allDone;
+  $("#play").className = allDone ? "btn-main" : "btn-soft";
+  $("#open").hidden = !S.folder || !(done>0 || S.phase==="done");
+  $("#play").hidden = !S.joined;
+
+  if(!n){ $("#eps").innerHTML = `<p class="empty-eps">${S.folder ? "No video files in this folder." : "Your episodes will show up here once you choose a folder."}</p>`; }
+  else $("#eps").innerHTML = S.eps.map(e=>{
+    const [txt, cls] = ST[e.status] || [e.status,""];
+    let st = txt;
+    if(e.status==="upscale" && e.pt) st += ` ${e.pd}/${e.pt}`;
+    if(e.status==="split" && e.pt) st += ` ${e.pd}/${e.pt}`;
+    const times = [];
+    if(e.op) times.push(`Opening ${fmt(e.op[0])}–${fmt(e.op[1])}`);
+    else if(e.analyzed && S.opts.cutop) times.push("No opening found");
+    if(e.ed!=null) times.push(`Ending from ${fmt(e.ed)}`);
+    else if(e.analyzed && S.opts.cuted) times.push("No ending found");
+    return `<div class="ep ${cls?"is-"+cls:""}" title="${esc(e.name)}">
+      <div class="num">${esc(epNum(e.name))}</div>${strip(e)}<div class="st ${cls}">${st}</div>
+      <div class="times">${times.map(t=>`<span>${t}</span>`).join("")}</div></div>`;
+  }).join("");
+
+  const log = $("#log"), atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+  log.textContent = S.log.join("\n");
+  if(atEnd) log.scrollTop = log.scrollHeight;
+}
+
+async function poll(){
+  try{ S = await api("/api/state"); $("#gone").style.display="none"; render(); }
+  catch(e){ $("#gone").style.display="block"; }
+}
+
+$("#pick").onclick = async () => { busy=true; render(); try{ S = await api("/api/pick",""); } finally { busy=false; render(); } };
+$("#go").onclick = async () => {
+  busy = true; render();
+  try{
+    if(S.running) S = await api("/api/stop","");
+    else S = await api("/api/start", `cutop=${+$("#o-op").checked}&cuted=${+$("#o-ed").checked}&join=${+$("#o-join").checked}&workers=${workers}`);
+  } finally { busy=false; render(); }
+};
+$("#open").onclick = () => api("/api/open","");
+$("#play").onclick = () => api("/api/play","");
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => { workers = +b.dataset.w; render(); });
+
+poll(); setInterval(poll, 1000);
+</script>
+</body>
+</html>
