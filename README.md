@@ -18,7 +18,7 @@ You can stop it at any time. Work is saved in one-minute parts, so the next run 
 3. Double-click `Episode Studio.bat`. The tool opens in your browser.
 4. Choose the folder, then press **Start**.
 
-The finished files go into a folder called `Upscaled 1440p No OP-ED`, next to your episodes.
+Each upscaled episode goes into a folder called `Upscaled 1440p No OP-ED`, and the joined video goes into `Finished`. Both folders are created next to your episodes.
 
 Keep the black console window open while it works; you can minimise it. Closing it stops the tool. Run the file again and press **Continue** to resume.
 

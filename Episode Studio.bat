@@ -198,6 +198,7 @@ public static class Engine
 {
     public static string FF, FP, V2X, GPU;
     public const string OUTNAME = "Upscaled 1440p No OP-ED";
+    public const string FINNAME = "Finished";
     static CultureInfo IC = CultureInfo.InvariantCulture;
     const double REGION = 480, MINLEN = 50, MAXLEN = 160;
 
@@ -403,14 +404,20 @@ public static class Engine
         {
             S.Folder = folder; S.Eps = eps; S.Phase = "idle"; S.Joined = ""; S.Fps = 0; S.Eta = -1; S.Msg = "";
             S.OutDir = System.IO.Path.Combine(folder, OUTNAME);
-            string j = FindJoined(S.OutDir); if (j != null) S.Joined = j;
+            string j = FindJoined(folder, eps); if (j != null) S.Joined = j;
         }
     }
 
-    static string FindJoined(string dir)
+    // the joined video of exactly these episodes: in "Finished", or where older versions saved it
+    static string FindJoined(string folder, List<Ep> eps)
     {
-        if (!Directory.Exists(dir)) return null;
-        foreach (string f in Directory.GetFiles(dir, "*ALL 1440p.mp4")) return f;
+        if (eps.Count < 2) return null;
+        string name = JoinName(eps);
+        foreach (string d in new string[] { System.IO.Path.Combine(folder, FINNAME), System.IO.Path.Combine(folder, OUTNAME) })
+        {
+            string f = System.IO.Path.Combine(d, name);
+            if (File.Exists(f)) return f;
+        }
         return null;
     }
 
@@ -542,7 +549,11 @@ public static class Engine
                 string bn = System.IO.Path.GetFileNameWithoutExtension(e.Path);
                 outs.Add(System.IO.Path.Combine(dir, bn + ".mp4")); titles.Add(bn);
             }
-            string joined = System.IO.Path.Combine(dir, JoinName(eps));
+            string fin = System.IO.Path.Combine(S.Folder, FINNAME);
+            Directory.CreateDirectory(fin);
+            string joined = System.IO.Path.Combine(fin, JoinName(eps));
+            string older = System.IO.Path.Combine(dir, JoinName(eps));
+            if (!File.Exists(joined) && File.Exists(older)) { try { File.Move(older, joined); } catch { joined = older; } }
             lock (S.L) S.Phase = "joining";
             if (File.Exists(joined)) S.Add("Already joined.");
             else
@@ -1099,7 +1110,7 @@ public static class Server
             if (method == "POST" && path == "/api/stop") { Engine.RequestStop(); Thread.Sleep(500); SendJson(ns); return; }
             if (method == "POST" && path == "/api/open")
             {
-                string d = Directory.Exists(S.OutDir) ? S.OutDir : S.Folder;
+                string d = File.Exists(S.Joined) ? System.IO.Path.GetDirectoryName(S.Joined) : (Directory.Exists(S.OutDir) ? S.OutDir : S.Folder);
                 if (Directory.Exists(d)) { try { Process.Start("explorer.exe", "\"" + d + "\""); } catch { } }
                 SendJson(ns); return;
             }
