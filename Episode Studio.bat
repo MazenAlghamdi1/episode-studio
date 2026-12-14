@@ -894,45 +894,110 @@ public static class Engine
     {
         string list = System.IO.Path.Combine(dir, "join-list.txt");
         string meta = System.IO.Path.Combine(dir, "join-chapters.txt");
-        StringBuilder sb = new StringBuilder(), mb = new StringBuilder();
+        StringBuilder mb = new StringBuilder();
         mb.Append(";FFMETADATA1\n");
-        long t = 0; string sig0 = null; bool uniform = true;
+        long t = 0;
+        string[] vs = new string[parts.Count], au = new string[parts.Count];
+        Dictionary<string, int> votes = new Dictionary<string, int>();
         for (int i = 0; i < parts.Count; i++)
         {
             string p = parts[i];
-            sb.Append("file '" + System.IO.Path.GetFileName(p).Replace("'", "'\\''") + "'\n");
             long ms = (long)(DurationOf(p) * 1000);
             mb.Append("[CHAPTER]\nTIMEBASE=1/1000\nSTART=" + t + "\nEND=" + (t + ms) + "\ntitle=" + EscMeta(titles[i]) + "\n");
             t += ms;
-            string sig = ProbeStr(p, "-select_streams v:0 -show_entries stream=codec_name,width,height,pix_fmt,r_frame_rate -of csv=p=0") + "|" +
-                         ProbeStr(p, "-select_streams a:0 -show_entries stream=codec_name,sample_rate,channels -of csv=p=0");
-            if (sig0 == null) sig0 = sig; else if (sig != sig0) uniform = false;
+            vs[i] = ProbeStr(p, "-select_streams v:0 -show_entries stream=codec_name,width,height,pix_fmt,r_frame_rate -of csv=p=0").Trim();
+            au[i] = ProbeStr(p, "-select_streams a:0 -show_entries stream=codec_name,sample_rate,channels -of csv=p=0").Trim();
+            string k = vs[i] + "|" + au[i];
+            votes[k] = (votes.ContainsKey(k) ? votes[k] : 0) + 1;
+        }
+        // the format most episodes share; any episode that differs is converted to it first,
+        // so the join itself is always a fast, lossless copy
+        string major = null; int best = -1;
+        foreach (KeyValuePair<string, int> kv in votes) if (kv.Value > best) { best = kv.Value; major = kv.Key; }
+        string mv = major.Split('|')[0], ma = major.Split('|')[1];
+        string[] v = mv.Split(','), a = ma.Split(',');
+        List<string> temps = new List<string>();
+        StringBuilder sb = new StringBuilder();
+        List<string> uses = new List<string>();
+        for (int i = 0; i < parts.Count && !S.StopReq; i++)
+        {
+            string use = parts[i];
+            if (vs[i] + "|" + au[i] != major)
+            {
+                string tmp = System.IO.Path.Combine(dir, "_match " + i + ".mp4");
+                temps.Add(tmp);
+                S.Add("Matching the format of " + System.IO.Path.GetFileName(parts[i]) + " before joining...");
+                if (!MatchFormat(parts[i], tmp, vs[i], au[i], v, a)) { S.Add("Could not convert " + System.IO.Path.GetFileName(parts[i]) + "."); }
+                else use = tmp;
+            }
+            uses.Add(use);
+            sb.Append("file '" + System.IO.Path.GetFileName(use).Replace("'", "'\\''") + "'\n");
+        }
+        // an episode that had to be converted carries different codec headers; joining through
+        // MPEG-TS puts those headers into the stream itself, so every episode decodes correctly
+        if (temps.Count > 0 && !S.StopReq)
+        {
+            S.Add("Preparing the episodes for joining...");
+            string bsf = v.Length > 0 && v[0] == "h264" ? "h264_mp4toannexb" : "hevc_mp4toannexb";
+            StringBuilder tl = new StringBuilder();
+            for (int i = 0; i < uses.Count && !S.StopReq; i++)
+            {
+                string name = System.IO.Path.GetFileName(uses[i]);
+                string ts = System.IO.Path.Combine(dir, "_join " + i + ".ts");
+                temps.Add(ts);
+                if (Run(FF, "-nostdin -hide_banner -v error -y -i " + Q(uses[i]) +
+                            " -map 0:v:0 -map 0:a:0 -c copy -bsf:v " + bsf + " -f mpegts " + Q(ts)) != 0) { S.Add("Could not prepare " + name + "."); }
+                tl.Append("file '" + System.IO.Path.GetFileName(ts).Replace("'", "'\\''") + "'\n");
+            }
+            sb = tl;
         }
         File.WriteAllText(list, sb.ToString(), new UTF8Encoding(false));
         File.WriteAllText(meta, mb.ToString(), new UTF8Encoding(false));
         string part = System.IO.Path.Combine(dir, System.IO.Path.GetFileNameWithoutExtension(outF) + ".part.mp4");
         if (File.Exists(part)) File.Delete(part);
-        string common = "-nostdin -hide_banner -v error -y -f concat -safe 0 -i " + Q(list) + " -i " + Q(meta) +
-                        " -map 0:v:0 -map 0:a:0 -map_metadata 1 -map_chapters 1 ";
         int rc = -1;
-        if (uniform) rc = Run(FF, common + "-c copy -movflags +faststart " + Q(part));
-        if (!S.StopReq && (rc != 0 || !File.Exists(part)))
-        {
-            if (File.Exists(part)) File.Delete(part);
-            string[] f = sig0.Split('|')[0].Split(',');
-            string W = f.Length > 2 ? f[1] : "1920", H = f.Length > 2 ? f[2] : "1440";
-            string vf = "-vf \"scale=" + W + ":" + H + ":force_original_aspect_ratio=decrease,pad=" + W + ":" + H + ":(ow-iw)/2:(oh-ih)/2,setsar=1\" ";
-            rc = Run(FF, common + vf + "-c:v hevc_nvenc -preset p6 -tune hq -rc vbr -cq 19 -b:v 0 -pix_fmt p010le -c:a aac -b:a 192k -movflags +faststart " + Q(part));
-            if (!S.StopReq && (rc != 0 || !File.Exists(part)))
-            {
-                if (File.Exists(part)) File.Delete(part);
-                rc = Run(FF, common + vf + "-c:v libx264 -crf 17 -preset medium -pix_fmt yuv420p -c:a aac -b:a 192k -movflags +faststart " + Q(part));
-            }
-        }
+        if (!S.StopReq)
+            rc = Run(FF, "-nostdin -hide_banner -v error -y -f concat -safe 0 -i " + Q(list) + " -i " + Q(meta) +
+                         " -map 0:v:0 -map 0:a:0 -map_metadata 1 -map_chapters 1 -c copy" + (v.Length > 0 && v[0] == "hevc" ? " -tag:v hvc1" : "") + " -movflags +faststart " + Q(part));
         try { File.Delete(list); File.Delete(meta); } catch { }
+        foreach (string f in temps) { try { File.Delete(f); } catch { } }
         double sum = t / 1000.0;
-        if (File.Exists(part) && Math.Abs(DurationOf(part) - sum) <= 5) { File.Move(part, outF); return true; }
-        if (File.Exists(part)) File.Delete(part);
+        if (rc == 0 && File.Exists(part) && Math.Abs(DurationOf(part) - sum) <= 5) { File.Move(part, outF); return true; }
+        if (File.Exists(part)) { S.Add("Joined video was " + DurationOf(part).ToString("0.0", CultureInfo.InvariantCulture) + " s, expected " + sum.ToString("0.0", CultureInfo.InvariantCulture) + " s."); File.Delete(part); }
+        return false;
+    }
+
+    // re-encode one episode to the codec, size, frame rate and audio format of the others
+    static bool MatchFormat(string src, string dst, string srcV, string srcA, string[] v, string[] a)
+    {
+        string mv = string.Join(",", v), ma = string.Join(",", a);
+        string vcodec = v.Length > 0 ? v[0] : "hevc", W = v.Length > 2 ? v[1] : "1920", H = v.Length > 2 ? v[2] : "1440";
+        string pf = v.Length > 3 ? v[3] : "yuv420p", fps = v.Length > 4 ? v[4] : "24000/1001";
+        string vf = "-vf \"scale=" + W + ":" + H + ":force_original_aspect_ratio=decrease,pad=" + W + ":" + H + ":(ow-iw)/2:(oh-ih)/2,setsar=1\" -r " + fps + " -pix_fmt " + pf + " ";
+        string audio = (srcA == ma) ? "-c:a copy " :
+            "-c:a aac -b:a 192k" + (a.Length > 1 && a[1].Length > 0 ? " -ar " + a[1] : "") + (a.Length > 2 && a[2].Length > 0 ? " -ac " + a[2] : "") + " ";
+        string head = "-nostdin -hide_banner -v error -y -i " + Q(src) + " -map 0:v:0 -map 0:a:0 -map_metadata -1 -map_chapters -1 ";
+        double want = DurationOf(src);
+        List<string> tries = new List<string>();
+        if (srcV == mv) tries.Add("-c:v copy ");
+        if (vcodec == "hevc")
+        {
+            tries.Add(vf + "-c:v hevc_nvenc -preset p5 -tune hq -rc vbr -cq 19 -b:v 0 -bf 0 -tag:v hvc1 ");
+            tries.Add(vf + "-c:v libx265 -crf 18 -preset fast -tag:v hvc1 ");
+        }
+        else
+        {
+            tries.Add(vf + "-c:v h264_nvenc -preset p5 -tune hq -rc vbr -cq 17 -b:v 0 -bf 0 ");
+            tries.Add(vf + "-c:v libx264 -crf 17 -preset fast ");
+        }
+        foreach (string vt in tries)
+        {
+            if (S.StopReq) return false;
+            if (File.Exists(dst)) File.Delete(dst);
+            int rc = Run(FF, head + vt + audio + "-movflags +faststart " + Q(dst));
+            if (rc == 0 && File.Exists(dst) && Math.Abs(DurationOf(dst) - want) <= 1) return true;
+        }
+        if (File.Exists(dst)) File.Delete(dst);
         return false;
     }
 }
