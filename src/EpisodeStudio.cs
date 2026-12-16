@@ -305,34 +305,15 @@ public static class Engine
         return false;
     }
 
-    // consecutive runs of finished episodes that share the same picture size
-    static List<List<Ep>> JoinGroups(List<Ep> eps, string dir)
-    {
-        List<List<Ep>> groups = new List<List<Ep>>();
-        string last = null;
-        foreach (Ep e in eps)
-        {
-            string f = System.IO.Path.Combine(dir, System.IO.Path.GetFileNameWithoutExtension(e.Path) + ".mp4");
-            string size = File.Exists(f) ? ProbeStr(f, "-select_streams v:0 -show_entries stream=width,height -of csv=p=0").Trim() : "";
-            if (groups.Count == 0 || size != last) { groups.Add(new List<Ep>()); last = size; }
-            groups[groups.Count - 1].Add(e);
-        }
-        return groups;
-    }
-
     // the joined video of exactly these episodes: in "Finished", or where older versions saved it
     static string FindJoined(string folder, List<Ep> eps)
     {
         if (eps.Count < 2) return null;
-        foreach (List<Ep> g in JoinGroups(eps, System.IO.Path.Combine(folder, OUTNAME)))
+        string name = JoinName(eps);
+        foreach (string d in new string[] { System.IO.Path.Combine(folder, FINNAME), System.IO.Path.Combine(folder, OUTNAME) })
         {
-            if (g.Count < 2) continue;
-            string name = JoinName(g);
-            foreach (string d in new string[] { System.IO.Path.Combine(folder, FINNAME), System.IO.Path.Combine(folder, OUTNAME) })
-            {
-                string f = System.IO.Path.Combine(d, name);
-                if (File.Exists(f)) return f;
-            }
+            string f = System.IO.Path.Combine(d, name);
+            if (File.Exists(f)) return f;
         }
         return null;
     }
@@ -464,10 +445,8 @@ public static class Engine
             string fin = System.IO.Path.Combine(S.Folder, FINNAME);
             Directory.CreateDirectory(fin);
             lock (S.L) S.Phase = "joining";
-            // episodes of a different picture shape (4:3 and 16:9) are joined into separate videos,
-            // so no episode gets shrunk or stretched to fit the others
-            List<List<Ep>> groups = JoinGroups(eps, dir);
-            if (groups.Count > 1) S.Add("Episodes come in " + groups.Count + " picture shapes - making one joined video for each.");
+            List<List<Ep>> groups = new List<List<Ep>>();
+            groups.Add(eps);
             string first = null;
             foreach (List<Ep> g in groups)
             {
@@ -856,40 +835,51 @@ public static class Engine
         foreach (KeyValuePair<string, int> kv in votes) if (kv.Value > best) { best = kv.Value; major = kv.Key; }
         string mv = major.Split('|')[0], ma = major.Split('|')[1];
         string[] v = mv.Split(','), a = ma.Split(',');
+        // when picture shapes differ (a series that goes from 4:3 to 16:9), use the largest frame:
+        // smaller episodes get black bars at the sides and are never shrunk
+        int cw = 0, ch = 0;
+        foreach (string s in vs)
+        {
+            string[] f = s.Split(','); int w, h;
+            if (f.Length > 2 && int.TryParse(f[1], out w) && int.TryParse(f[2], out h)) { cw = Math.Max(cw, w); ch = Math.Max(ch, h); }
+        }
+        if (v.Length > 2 && cw > 0 && ch > 0 && (v[1] != cw.ToString() || v[2] != ch.ToString()))
+        {
+            S.Add("Episodes come in different picture shapes - the joined video uses " + cw + "x" + ch + ".");
+            v[1] = cw.ToString(); v[2] = ch.ToString();
+            mv = string.Join(",", v);
+            major = mv + "|" + ma;
+        }
         List<string> temps = new List<string>();
         StringBuilder sb = new StringBuilder();
-        List<string> uses = new List<string>();
+        // an episode that had to be converted carries different codec headers; joining through
+        // MPEG-TS puts those headers into the stream itself, so every episode decodes correctly.
+        // Each episode is converted and then turned into TS right away, so little extra disk is used.
+        bool needTs = false;
+        for (int i = 0; i < parts.Count; i++) if (vs[i] + "|" + au[i] != major) needTs = true;
+        string bsf = v.Length > 0 && v[0] == "h264" ? "h264_mp4toannexb" : "hevc_mp4toannexb";
+        if (needTs) S.Add("Preparing the episodes for joining...");
         for (int i = 0; i < parts.Count && !S.StopReq; i++)
         {
-            string use = parts[i];
+            string use = parts[i], tmp = null;
             if (vs[i] + "|" + au[i] != major)
             {
-                string tmp = System.IO.Path.Combine(dir, "_match " + i + ".mp4");
+                tmp = System.IO.Path.Combine(dir, "_match " + i + ".mp4");
                 temps.Add(tmp);
-                S.Add("Matching the format of " + System.IO.Path.GetFileName(parts[i]) + " before joining...");
+                S.Add("Matching the format of " + System.IO.Path.GetFileName(parts[i]) + " (" + (i + 1) + " of " + parts.Count + ")...");
                 if (!MatchFormat(parts[i], tmp, vs[i], au[i], v, a)) { S.Add("Could not convert " + System.IO.Path.GetFileName(parts[i]) + "."); }
                 else use = tmp;
             }
-            uses.Add(use);
-            sb.Append("file '" + System.IO.Path.GetFileName(use).Replace("'", "'\\''") + "'\n");
-        }
-        // an episode that had to be converted carries different codec headers; joining through
-        // MPEG-TS puts those headers into the stream itself, so every episode decodes correctly
-        if (temps.Count > 0 && !S.StopReq)
-        {
-            S.Add("Preparing the episodes for joining...");
-            string bsf = v.Length > 0 && v[0] == "h264" ? "h264_mp4toannexb" : "hevc_mp4toannexb";
-            StringBuilder tl = new StringBuilder();
-            for (int i = 0; i < uses.Count && !S.StopReq; i++)
+            if (needTs && !S.StopReq)
             {
-                string name = System.IO.Path.GetFileName(uses[i]);
                 string ts = System.IO.Path.Combine(dir, "_join " + i + ".ts");
                 temps.Add(ts);
-                if (Run(FF, "-nostdin -hide_banner -v error -y -i " + Q(uses[i]) +
-                            " -map 0:v:0 -map 0:a:0 -c copy -bsf:v " + bsf + " -f mpegts " + Q(ts)) != 0) { S.Add("Could not prepare " + name + "."); }
-                tl.Append("file '" + System.IO.Path.GetFileName(ts).Replace("'", "'\\''") + "'\n");
+                if (Run(FF, "-nostdin -hide_banner -v error -y -i " + Q(use) +
+                            " -map 0:v:0 -map 0:a:0 -c copy -bsf:v " + bsf + " -f mpegts " + Q(ts)) != 0) { S.Add("Could not prepare " + System.IO.Path.GetFileName(parts[i]) + "."); }
+                if (tmp != null) { try { File.Delete(tmp); } catch { } }
+                use = ts;
             }
-            sb = tl;
+            sb.Append("file '" + System.IO.Path.GetFileName(use).Replace("'", "'\\''") + "'\n");
         }
         File.WriteAllText(list, sb.ToString(), new UTF8Encoding(false));
         File.WriteAllText(meta, mb.ToString(), new UTF8Encoding(false));
