@@ -410,7 +410,6 @@ public static class Engine
         }
     }
 
-    // the joined video of exactly these episodes: in "Finished", or where older versions saved it
     // episode number from a file name such as "Show - 54 [1080p]" or "[Group] Show - 54"
     public static int EpisodeNumber(string name)
     {
@@ -434,14 +433,34 @@ public static class Engine
         return false;
     }
 
+    // consecutive runs of finished episodes that share the same picture size
+    static List<List<Ep>> JoinGroups(List<Ep> eps, string dir)
+    {
+        List<List<Ep>> groups = new List<List<Ep>>();
+        string last = null;
+        foreach (Ep e in eps)
+        {
+            string f = System.IO.Path.Combine(dir, System.IO.Path.GetFileNameWithoutExtension(e.Path) + ".mp4");
+            string size = File.Exists(f) ? ProbeStr(f, "-select_streams v:0 -show_entries stream=width,height -of csv=p=0").Trim() : "";
+            if (groups.Count == 0 || size != last) { groups.Add(new List<Ep>()); last = size; }
+            groups[groups.Count - 1].Add(e);
+        }
+        return groups;
+    }
+
+    // the joined video of exactly these episodes: in "Finished", or where older versions saved it
     static string FindJoined(string folder, List<Ep> eps)
     {
         if (eps.Count < 2) return null;
-        string name = JoinName(eps);
-        foreach (string d in new string[] { System.IO.Path.Combine(folder, FINNAME), System.IO.Path.Combine(folder, OUTNAME) })
+        foreach (List<Ep> g in JoinGroups(eps, System.IO.Path.Combine(folder, OUTNAME)))
         {
-            string f = System.IO.Path.Combine(d, name);
-            if (File.Exists(f)) return f;
+            if (g.Count < 2) continue;
+            string name = JoinName(g);
+            foreach (string d in new string[] { System.IO.Path.Combine(folder, FINNAME), System.IO.Path.Combine(folder, OUTNAME) })
+            {
+                string f = System.IO.Path.Combine(d, name);
+                if (File.Exists(f)) return f;
+            }
         }
         return null;
     }
@@ -570,27 +589,38 @@ public static class Engine
         bool allOk = failed == 0 && eps.Count >= 2 && S.Join;
         if (allOk)
         {
-            List<string> outs = new List<string>(), titles = new List<string>();
-            foreach (Ep e in eps)
-            {
-                string bn = System.IO.Path.GetFileNameWithoutExtension(e.Path);
-                outs.Add(System.IO.Path.Combine(dir, bn + ".mp4")); titles.Add(bn);
-            }
             string fin = System.IO.Path.Combine(S.Folder, FINNAME);
             Directory.CreateDirectory(fin);
-            string joined = System.IO.Path.Combine(fin, JoinName(eps));
-            string older = System.IO.Path.Combine(dir, JoinName(eps));
-            if (!File.Exists(joined) && File.Exists(older)) { try { File.Move(older, joined); } catch { joined = older; } }
             lock (S.L) S.Phase = "joining";
-            if (File.Exists(joined)) S.Add("Already joined.");
-            else
+            // episodes of a different picture shape (4:3 and 16:9) are joined into separate videos,
+            // so no episode gets shrunk or stretched to fit the others
+            List<List<Ep>> groups = JoinGroups(eps, dir);
+            if (groups.Count > 1) S.Add("Episodes come in " + groups.Count + " picture shapes - making one joined video for each.");
+            string first = null;
+            foreach (List<Ep> g in groups)
             {
-                S.Add("Joining all episodes into one video...");
-                if (!JoinFiles(outs, titles, joined, dir)) { S.Add("Joining failed (single episodes are fine)."); joined = null; }
-                else S.Add("Joined: " + System.IO.Path.GetFileName(joined));
+                if (S.StopReq) return;
+                if (g.Count < 2) { S.Add("[" + g[0].Name + "] has a picture shape of its own - kept as a single episode."); continue; }
+                List<string> outs = new List<string>(), titles = new List<string>();
+                foreach (Ep e in g)
+                {
+                    string bn = System.IO.Path.GetFileNameWithoutExtension(e.Path);
+                    outs.Add(System.IO.Path.Combine(dir, bn + ".mp4")); titles.Add(bn);
+                }
+                string joined = System.IO.Path.Combine(fin, JoinName(g));
+                string older = System.IO.Path.Combine(dir, JoinName(g));
+                if (!File.Exists(joined) && File.Exists(older)) { try { File.Move(older, joined); } catch { joined = older; } }
+                if (File.Exists(joined)) S.Add("Already joined: " + System.IO.Path.GetFileName(joined));
+                else
+                {
+                    S.Add("Joining " + g.Count + " episodes into one video...");
+                    if (!JoinFiles(outs, titles, joined, dir)) { S.Add("Joining failed (single episodes are fine)."); joined = null; }
+                    else S.Add("Joined: " + System.IO.Path.GetFileName(joined));
+                }
+                if (joined != null && first == null) first = joined;
             }
             if (S.StopReq) return;
-            lock (S.L) S.Joined = joined ?? "";
+            lock (S.L) S.Joined = first ?? "";
         }
         lock (S.L)
         {
