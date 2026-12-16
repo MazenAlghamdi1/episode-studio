@@ -7,6 +7,8 @@ A one-file Windows tool for anime episodes you already have. Point it at a folde
 3. **Upscales every episode to 1440p** with [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)'s anime video model (through [Video2X](https://github.com/k4yt3x/video2x)) on your GPU.
 4. **Joins** all episodes into one video, in order, with a chapter per episode.
 
+Like an opening too much to skip it? Type its episodes under **Keep opening in episodes** (for example `54-77`) and those episodes keep it.
+
 You can stop it at any time. Work is saved in one-minute parts, so the next run picks up where it left off.
 
 ![Episode Studio while upscaling](docs/screenshot.png)

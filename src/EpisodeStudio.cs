@@ -21,6 +21,7 @@ public class Ep
     public double EndOff;
     public double OpS = -1, OpE = -1, EdS = -1;
     public bool Analyzed;
+    public bool OpKept;           // opening found but kept on purpose
     public string Status = "waiting";
     public double P;              // 0..1 progress of this episode
     public int PartsDone, PartsTotal;
@@ -50,6 +51,7 @@ public static class S
     public static string OutDir = "";
     public static List<string> Log = new List<string>();
     public static bool CutOp = true, CutEd = true, Join = true;
+    public static string KeepOp = "";
     public static int Workers = 2;
     public static volatile bool Running = false;
     public static volatile bool StopReq = false;
@@ -281,6 +283,29 @@ public static class Engine
     }
 
     // the joined video of exactly these episodes: in "Finished", or where older versions saved it
+    // episode number from a file name such as "Show - 54 [1080p]" or "[Group] Show - 54"
+    public static int EpisodeNumber(string name)
+    {
+        Match m = Regex.Match(name, @"-\s*(\d{1,4})(?!\d)");
+        if (!m.Success) m = Regex.Match(name, @"(?<!\d)(\d{1,4})(?!\d)");
+        return m.Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : -1;
+    }
+
+    // "Keep opening in episodes", e.g. "54-77, 90": these episodes keep their opening
+    static bool KeepOpening(string name)
+    {
+        int n = EpisodeNumber(name);
+        if (n < 0 || string.IsNullOrEmpty(S.KeepOp)) return false;
+        foreach (string raw in S.KeepOp.Split(new char[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+        {
+            string[] ab = raw.Split(new char[] { '-', '\u2013', '~' }, StringSplitOptions.RemoveEmptyEntries);
+            int a, b;
+            if (ab.Length == 1 && int.TryParse(ab[0], out a) && n == a) return true;
+            if (ab.Length == 2 && int.TryParse(ab[0], out a) && int.TryParse(ab[1], out b) && n >= Math.Min(a, b) && n <= Math.Max(a, b)) return true;
+        }
+        return false;
+    }
+
     static string FindJoined(string folder, List<Ep> eps)
     {
         if (eps.Count < 2) return null;
@@ -293,12 +318,12 @@ public static class Engine
         return null;
     }
 
-    public static void Start(bool cutOp, bool cutEd, bool join, int workers)
+    public static void Start(bool cutOp, bool cutEd, bool join, int workers, string keepOp)
     {
         if (S.Running) return;
         lock (S.L)
         {
-            S.CutOp = cutOp; S.CutEd = cutEd; S.Join = join; S.Workers = Math.Max(1, Math.Min(3, workers));
+            S.KeepOp = keepOp ?? ""; S.CutOp = cutOp; S.CutEd = cutEd; S.Join = join; S.Workers = Math.Max(1, Math.Min(3, workers));
             S.Running = true; S.StopReq = false; S.Msg = "";
         }
         Thread t = new Thread(delegate ()
@@ -382,7 +407,9 @@ public static class Engine
             if (e.EdS >= 0) e.EdS = Snap(e.EnvEnd, e.EdS, 1.0) + e.EndOff;
             if (e.OpS >= 0 && e.EdS >= 0 && e.OpE > e.EdS) e.EdS = -1;
             if (e.OpS >= 0 && e.OpS < 1.0) e.OpS = 0;
+            e.OpKept = false;
             if (!S.CutOp) { e.OpS = -1; e.OpE = -1; }
+            else if (e.OpS >= 0 && KeepOpening(e.Name)) { e.OpS = -1; e.OpE = -1; e.OpKept = true; }
             if (!S.CutEd) e.EdS = -1;
         }
         foreach (Ep e in eps)
@@ -404,7 +431,7 @@ public static class Engine
             string bn = System.IO.Path.GetFileNameWithoutExtension(e.Path);
             string outF = System.IO.Path.Combine(dir, bn + ".mp4");
             if (File.Exists(outF)) { e.Status = "done"; e.P = 1; continue; }
-            S.Add("[" + e.Name + "]  OP " + (e.OpS >= 0 ? T(e.OpS) + "-" + T(e.OpE) : "none") + "  ED " + (e.EdS >= 0 ? T(e.EdS) + "-end" : "none"));
+            S.Add("[" + e.Name + "]  OP " + (e.OpS >= 0 ? T(e.OpS) + "-" + T(e.OpE) : (e.OpKept ? "kept" : "none")) + "  ED " + (e.EdS >= 0 ? T(e.EdS) + "-end" : "none"));
             bool ok = DoEpisode(e, dir, outF, eps, ref framesDoneRun, runClock);
             if (S.StopReq) return;
             if (ok) { e.Status = "done"; e.P = 1; }
@@ -747,7 +774,7 @@ public static class Engine
             File.Move(part, outF);
             try { Directory.Delete(work, true); } catch { }
             File.AppendAllText(System.IO.Path.Combine(dir, "cuts.txt"),
-                e.Name + "  |  OP " + (e.OpS >= 0 ? T(e.OpS) + "-" + T(e.OpE) : "none") +
+                e.Name + "  |  OP " + (e.OpS >= 0 ? T(e.OpS) + "-" + T(e.OpE) : (e.OpKept ? "kept" : "none")) +
                 "  |  ED+after " + (e.EdS >= 0 ? T(e.EdS) + "-end" : "none") + Environment.NewLine);
             S.Add("Saved: " + System.IO.Path.GetFileName(outF));
             return true;
@@ -922,7 +949,7 @@ public static class Server
         if (Environment.GetEnvironmentVariable("EPISODE_STUDIO_AUTOSTART") == "1" && Directory.Exists(S.Folder))
         {
             Console.WriteLine("  Auto-start: working on " + S.Folder);
-            Engine.Start(true, true, true, 2);
+            Engine.Start(true, true, true, 2, "");
         }
         while (true)
         {
@@ -975,7 +1002,7 @@ public static class Server
                 Dictionary<string, string> q = Form(bodyS);
                 if (!S.Running && Directory.Exists(S.Folder))
                     Engine.Start(Get(q, "cutop", "1") == "1", Get(q, "cuted", "1") == "1", Get(q, "join", "1") == "1",
-                                 int.Parse(Get(q, "workers", "2"), IC));
+                                 int.Parse(Get(q, "workers", "2"), IC), Get(q, "keepop", ""));
                 Thread.Sleep(300);
                 SendJson(ns); return;
             }
@@ -1053,7 +1080,8 @@ public static class Server
             sb.Append(",\"opts\":{\"cutop\":").Append(S.CutOp ? "true" : "false")
               .Append(",\"cuted\":").Append(S.CutEd ? "true" : "false")
               .Append(",\"join\":").Append(S.Join ? "true" : "false")
-              .Append(",\"workers\":").Append(S.Workers).Append("}");
+              .Append(",\"workers\":").Append(S.Workers)
+              .Append(",\"keepop\":").Append(J(S.KeepOp)).Append("}");
             sb.Append(",\"eps\":[");
             for (int i = 0; i < S.Eps.Count; i++)
             {
@@ -1067,6 +1095,7 @@ public static class Server
                   .Append(",\"analyzed\":").Append(e.Analyzed ? "true" : "false")
                   .Append(",\"op\":").Append(e.OpS >= 0 ? "[" + N(e.OpS) + "," + N(e.OpE) + "]" : "null")
                   .Append(",\"ed\":").Append(e.EdS >= 0 ? N(e.EdS) : "null")
+                  .Append(",\"kept\":").Append(e.OpKept ? "true" : "false")
                   .Append('}');
             }
             sb.Append("],\"log\":[");
