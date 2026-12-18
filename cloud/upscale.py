@@ -192,6 +192,8 @@ def main():
     ap.add_argument("out_dir")
     ap.add_argument("--per-gpu", type=int, default=2, help="episodes at once on each GPU (default 2)")
     ap.add_argument("--batch", type=int, default=4, help="frames per GPU step (default 4)")
+    ap.add_argument("--stop-when-done", action="store_true",
+                    help="on RunPod: stop this Pod when finished, so the GPUs are no longer billed (files in /workspace stay)")
     a = ap.parse_args()
 
     if not os.path.exists(MODEL):
@@ -203,6 +205,7 @@ def main():
             for f in names if not os.path.exists(os.path.join(a.out_dir, os.path.splitext(f)[0] + ".mp4"))]
     print(f"{len(names)} episodes, {len(names) - len(todo)} already done, {len(todo)} to upscale.", flush=True)
     if not todo:
+        stop_pod(a.stop_when_done)
         return
 
     import torch
@@ -225,6 +228,24 @@ def main():
         p.join()
     ok = sum(os.path.exists(d) for _, d in todo)
     print(f"Finished: {ok} of {len(todo)} episodes in {(time.time() - t0) / 60:.1f} min. Output: {a.out_dir}", flush=True)
+    stop_pod(a.stop_when_done)
+
+
+def stop_pod(wanted):
+    pod = os.environ.get("RUNPOD_POD_ID")
+    if not wanted:
+        return
+    if not pod:
+        print("--stop-when-done: not on RunPod, nothing to stop.", flush=True)
+        return
+    print("Stopping this Pod. Start it again from the RunPod website to download the episodes.", flush=True)
+    for cmd in (["runpodctl", "pod", "stop", pod], ["runpodctl", "stop", "pod", pod]):
+        try:
+            if subprocess.run(cmd).returncode == 0:
+                return
+        except FileNotFoundError:
+            break
+    print("Could not stop the Pod by itself - stop it from the RunPod website.", flush=True)
 
 
 if __name__ == "__main__":

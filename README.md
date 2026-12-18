@@ -36,7 +36,7 @@ Upscaling is the slow part, so it can run on rented cloud GPUs instead (RunPod, 
    git clone https://github.com/MazenAlghamdi1/episode-studio
    bash episode-studio/cloud/run.sh
    ```
-   It uses every GPU of the machine, two episodes per GPU at a time, and writes the results to `/workspace/out`. Run it again after a stop and it carries on.
+   It uses every GPU of the machine, two episodes per GPU at a time, and writes the results to `/workspace/out`. Run it again after a stop and it carries on. Add `--stop-when-done` (`bash episode-studio/cloud/run.sh /workspace/in /workspace/out --stop-when-done`) and on RunPod the Pod stops itself when it finishes, so you are no longer billed for the GPUs while you sleep; start it again to download the results.
 3. Download the results into `Upscaled 1440p No OP-ED` next to your episodes, turn **Upscale in the cloud** off and press **Start**. The episodes are found ready and joined in about a minute.
 
 The cloud script runs the same model (`realesr-animevideov3`) with PyTorch on CUDA, so it does not need Vulkan. On RunPod, `runpodctl send` and `runpodctl receive` are a quick way to move the folders.
