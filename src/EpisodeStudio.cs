@@ -392,7 +392,7 @@ public static class Engine
     {
         int n = EpisodeNumber(name);
         if (n < 0 || string.IsNullOrEmpty(S.KeepOp)) return false;
-        foreach (string raw in S.KeepOp.Split(new char[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+        foreach (string raw in S.KeepOp.Split(new char[] { ',', ';', ' ', '.', '/', '+', '\u060c' }, StringSplitOptions.RemoveEmptyEntries))
         {
             string[] ab = raw.Split(new char[] { '-', '\u2013', '~' }, StringSplitOptions.RemoveEmptyEntries);
             int a, b;
