@@ -221,7 +221,7 @@ const ST = {
 
 function fmt(t){ if(t==null||t<0) return "--"; const m=Math.floor(t/60), s=Math.floor(t%60); return m+":"+String(s).padStart(2,"0"); }
 function mins(m){ if(m==null||m<0) return null; if(m<60) return Math.ceil(m)+" min"; const h=Math.floor(m/60), r=Math.round(m%60); return h+" h"+(r?" "+r+" min":""); }
-function epNum(n){ const m=n.match(/-\s*(\d+)/); return m? m[1] : n.replace(/\.[^.]+$/,""); }
+function epNum(n){ const m=n.match(/-\s*(\d+)/) || n.match(/(\d{1,4})(?!\d)/); return m? m[1] : n.replace(/\.[^.]+$/,""); }
 function esc(s){ return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
 
 async function api(path, body){

@@ -806,6 +806,15 @@ public static class Engine
         Match b = Regex.Match(System.IO.Path.GetFileNameWithoutExtension(eps[eps.Count - 1].Path), @"^(.*?)\s*-\s*(\d+)");
         if (a.Success && b.Success && a.Groups[1].Value.Trim().Length > 0)
             return a.Groups[1].Value.Trim() + " - " + a.Groups[2].Value + " to " + b.Groups[2].Value + " - ALL 1440p.mp4";
+        // names like "EP 72 FHD": use the first number in the name
+        string fa = System.IO.Path.GetFileNameWithoutExtension(eps[0].Path);
+        Match na = Regex.Match(fa, @"^(.*?)(\d{1,4})(?!\d)");
+        int nb = EpisodeNumber(System.IO.Path.GetFileNameWithoutExtension(eps[eps.Count - 1].Path));
+        if (na.Success && nb >= 0)
+        {
+            string pre = na.Groups[1].Value.Trim().TrimEnd('-', '_', '.').Trim();
+            return (pre.Length > 0 ? pre + " " : "") + na.Groups[2].Value + " to " + nb + " - ALL 1440p.mp4";
+        }
         return "ALL EPISODES 1440p.mp4";
     }
 
