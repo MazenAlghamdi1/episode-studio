@@ -26,6 +26,21 @@ Keep the black console window open while it works; you can minimise it. Closing 
 
 On the first run Windows may show "Windows protected your PC". Choose **More info → Run anyway**. This happens for any script downloaded from the internet. The whole tool is readable source in this repository.
 
+## Upscaling in the cloud
+
+Upscaling is the slow part, so it can run on rented cloud GPUs instead (RunPod, Vast.ai or any Linux machine with NVIDIA GPUs). The cutting and the joining still happen on your PC.
+
+1. Turn on **Upscale in the cloud** and press **Start**. Episode Studio finds the openings and endings, cuts them, and puts a small 720p copy of every episode into a folder called `Cloud upload`.
+2. On the cloud machine, upload that folder to `/workspace/in`, then run:
+   ```
+   git clone https://github.com/MazenAlghamdi1/episode-studio
+   bash episode-studio/cloud/run.sh
+   ```
+   It uses every GPU of the machine, two episodes per GPU at a time, and writes the results to `/workspace/out`. Run it again after a stop and it carries on.
+3. Download the results into `Upscaled 1440p No OP-ED` next to your episodes, turn **Upscale in the cloud** off and press **Start**. The episodes are found ready and joined in about a minute.
+
+The cloud script runs the same model (`realesr-animevideov3`) with PyTorch on CUDA, so it does not need Vulkan. On RunPod, `runpodctl send` and `runpodctl receive` are a quick way to move the folders.
+
 ## Requirements
 
 - Windows 10 or 11, 64-bit
@@ -53,6 +68,8 @@ The release is a single batch file: a launcher, followed by C# source that Windo
 src/launcher.bat      downloads tools, finds the GPU, compiles and starts the app
 src/EpisodeStudio.cs  the engine, OP/ED detection and the local web server
 src/index.html        the interface
+cloud/upscale.py      the cloud upscaler (PyTorch, every GPU of the machine)
+cloud/run.sh          installs what it needs and runs upscale.py
 build.py              assembles src/ into "Episode Studio.bat"
 ```
 

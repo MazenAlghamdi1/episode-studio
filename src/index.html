@@ -155,6 +155,7 @@
       <label class="tog"><input type="checkbox" id="o-op" checked><span class="box"></span>Cut opening</label>
       <label class="tog"><input type="checkbox" id="o-ed" checked><span class="box"></span>Cut ending &amp; after</label>
       <label class="tog"><input type="checkbox" id="o-join" checked><span class="box"></span>Join into one video</label>
+      <label class="tog" title="Cuts and prepares the episodes here, for upscaling on a rented cloud GPU"><input type="checkbox" id="o-cloud"><span class="box"></span>Upscale in the cloud</label>
       <div class="speed">
         <span>Parts at once</span>
         <div class="seg" role="group" aria-label="Parts at once">
@@ -216,7 +217,8 @@ const ST = {
   assemble: ["Assembling", "now"],
   done:     ["Ready", "ok"],
   failed:   ["Failed", "bad"],
-  stopped:  ["Paused", ""]
+  stopped:  ["Paused", ""],
+  cloud:    ["Ready for the cloud", "ok"]
 };
 
 function fmt(t){ if(t==null||t<0) return "--"; const m=Math.floor(t/60), s=Math.floor(t%60); return m+":"+String(s).padStart(2,"0"); }
@@ -254,12 +256,12 @@ function render(){
   $("#path").textContent = S.folder || "No folder chosen";
   $("#path").classList.toggle("empty", !S.folder);
   $("#pick").disabled = running;
-  for(const id of ["#o-op","#o-ed","#o-join"]) $(id).disabled = running;
+  for(const id of ["#o-op","#o-ed","#o-join","#o-cloud"]) $(id).disabled = running;
   $("#o-keep").disabled = running || !$("#o-op").checked;
   if(running && document.activeElement !== $("#o-keep")) $("#o-keep").value = S.opts.keepop || "";
   document.querySelectorAll(".seg button").forEach(b=>{ b.disabled = running;
     b.setAttribute("aria-pressed", String(+b.dataset.w === (running ? S.opts.workers : workers))); });
-  if(running){ $("#o-op").checked=S.opts.cutop; $("#o-ed").checked=S.opts.cuted; $("#o-join").checked=S.opts.join; }
+  if(running){ $("#o-op").checked=S.opts.cutop; $("#o-ed").checked=S.opts.cuted; $("#o-join").checked=S.opts.join; $("#o-cloud").checked=!!S.opts.cloud; }
 
   const n = S.eps.length, done = S.eps.filter(e=>e.status==="done").length;
   const cur = S.eps.findIndex(e=>ST[e.status] && ST[e.status][1]==="now");
@@ -270,6 +272,7 @@ function render(){
     case "joining":   line = "Joining everything into one video"; break;
     case "done":      line = S.joined ? "All done. Every episode is in one video" : `All done. ${done} of ${n} ready`; break;
     case "stopped":   line = "Paused. Press Continue to pick up where it left off"; break;
+    case "cloud":     line = `${S.eps.filter(e=>e.status==="cloud").length} episodes ready in the "Cloud upload" folder. Upscale them on the cloud server, put the results in "Upscaled 1440p No OP-ED", then press Start again with the cloud option off`; break;
     case "error":     line = (S.msg && S.msg!=="failed") ? S.msg : "Something went wrong. Check Details below"; break;
     default:          line = !S.folder ? "Choose your episodes folder to begin"
                          : n===0 ? "No episodes found in this folder"
@@ -315,7 +318,7 @@ function render(){
   const allDone = !running && n>0 && done===n && (S.joined || !S.opts.join || n<2);
   go.hidden = allDone;
   $("#play").className = allDone ? "btn-main" : "btn-soft";
-  $("#open").hidden = !S.folder || !(done>0 || S.phase==="done");
+  $("#open").hidden = !S.folder || !(done>0 || S.phase==="done" || S.phase==="cloud");
   $("#play").hidden = !S.joined;
 
   if(!n){ $("#eps").innerHTML = `<p class="empty-eps">${S.folder ? "No video files in this folder." : "Your episodes will show up here once you choose a folder."}</p>`; }
@@ -350,7 +353,7 @@ $("#go").onclick = async () => {
   busy = true; render();
   try{
     if(S.running) S = await api("/api/stop","");
-    else S = await api("/api/start", `cutop=${+$("#o-op").checked}&cuted=${+$("#o-ed").checked}&join=${+$("#o-join").checked}&workers=${workers}&keepop=${encodeURIComponent($("#o-keep").value.trim())}`);
+    else S = await api("/api/start", `cutop=${+$("#o-op").checked}&cuted=${+$("#o-ed").checked}&join=${+$("#o-join").checked}&workers=${workers}&keepop=${encodeURIComponent($("#o-keep").value.trim())}&cloud=${+$("#o-cloud").checked}`);
   } finally { busy=false; render(); }
 };
 $("#open").onclick = () => api("/api/open","");

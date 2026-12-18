@@ -53,6 +53,7 @@ public static class S
     public static bool CutOp = true, CutEd = true, Join = true;
     public static string KeepOp = "";
     public static int Workers = 2;
+    public static bool Cloud = false;
     public static volatile bool Running = false;
     public static volatile bool StopReq = false;
     public static List<Process> Procs = new List<Process>();
@@ -73,6 +74,7 @@ public static class Engine
     public static string FF, FP, V2X, GPU;
     public const string OUTNAME = "Upscaled 1440p No OP-ED";
     public const string FINNAME = "Finished";
+    public const string CLOUDNAME = "Cloud upload";
     static CultureInfo IC = CultureInfo.InvariantCulture;
     const double REGION = 480, MINLEN = 50, MAXLEN = 160;
 
@@ -318,12 +320,12 @@ public static class Engine
         return null;
     }
 
-    public static void Start(bool cutOp, bool cutEd, bool join, int workers, string keepOp)
+    public static void Start(bool cutOp, bool cutEd, bool join, int workers, string keepOp, bool cloud)
     {
         if (S.Running) return;
         lock (S.L)
         {
-            S.KeepOp = keepOp ?? ""; S.CutOp = cutOp; S.CutEd = cutEd; S.Join = join; S.Workers = Math.Max(1, Math.Min(3, workers));
+            S.Cloud = cloud; S.KeepOp = keepOp ?? ""; S.CutOp = cutOp; S.CutEd = cutEd; S.Join = join; S.Workers = Math.Max(1, Math.Min(3, workers));
             S.Running = true; S.StopReq = false; S.Msg = "";
         }
         Thread t = new Thread(delegate ()
@@ -424,18 +426,41 @@ public static class Engine
         string dir = System.IO.Path.Combine(S.Folder, OUTNAME);
         Directory.CreateDirectory(dir);
         long framesDoneRun = 0; Stopwatch runClock = new Stopwatch();
-        int failed = 0;
+        int failed = 0, sent = 0;
+        string cloudDir = System.IO.Path.Combine(S.Folder, CLOUDNAME);
+        if (S.Cloud) Directory.CreateDirectory(cloudDir);
         foreach (Ep e in eps)
         {
             if (S.StopReq) return;
             string bn = System.IO.Path.GetFileNameWithoutExtension(e.Path);
             string outF = System.IO.Path.Combine(dir, bn + ".mp4");
-            if (File.Exists(outF)) { e.Status = "done"; e.P = 1; continue; }
+            if (File.Exists(outF))
+            {
+                e.Status = "done"; e.P = 1;
+                // an episode upscaled elsewhere (in the cloud) leaves its prepared copy behind
+                string work = System.IO.Path.Combine(dir, "_work " + bn);
+                if (Directory.Exists(work)) { try { Directory.Delete(work, true); } catch { } }
+                continue;
+            }
+            if (S.Cloud)
+            {
+                if (CloudPrep(e, dir, cloudDir)) { e.Status = "cloud"; e.P = 1; sent++; }
+                else if (!S.StopReq) { e.Status = "failed"; failed++; }
+                if (S.StopReq) return;
+                continue;
+            }
             S.Add("[" + e.Name + "]  OP " + (e.OpS >= 0 ? T(e.OpS) + "-" + T(e.OpE) : (e.OpKept ? "kept" : "none")) + "  ED " + (e.EdS >= 0 ? T(e.EdS) + "-end" : "none"));
             bool ok = DoEpisode(e, dir, outF, eps, ref framesDoneRun, runClock);
             if (S.StopReq) return;
             if (ok) { e.Status = "done"; e.P = 1; }
             else { e.Status = "failed"; failed++; }
+        }
+
+        if (S.Cloud)
+        {
+            S.Add(sent + " episode(s) ready in \"" + CLOUDNAME + "\". Upload that folder to the cloud server, then put what it makes into \"" + OUTNAME + "\" and press Start again.");
+            lock (S.L) { S.Phase = "cloud"; if (failed > 0) S.Msg = "failed"; }
+            return;
         }
 
         // ---- 3) join ----
@@ -531,7 +556,9 @@ public static class Engine
         if (File.Exists(temp)) File.Delete(temp);
         Run(FF, "-nostdin -hide_banner -v error -y -i " + Q(e.Path) + " -filter_complex \"" + filt +
                 "\" -map [v] -map [a] " + enc + " -pix_fmt yuv420p -c:a aac -b:a 192k " + Q(temp));
-        return File.Exists(temp) && Math.Abs(DurationOf(temp) - Expected(e)) <= 3;
+        if (!File.Exists(temp) || new FileInfo(temp).Length == 0) return false;
+        double d = DurationOf(temp);
+        return d > 0.5 && Math.Abs(d - Expected(e)) <= 3;
     }
 
     static bool prepGpu = true;
@@ -601,6 +628,33 @@ public static class Engine
     const string ENC_GPU = "-c hevc_nvenc --pix-fmt p010le -e preset=p6 -e tune=hq -e rc=vbr -e cq=19 -e bf=0";
     const string ENC_CPU = "-c libx264 --pix-fmt yuv420p -e crf=17 -e preset=medium -e bf=0";
     const string PROC = "-p realesrgan -s 2 --realesrgan-model realesr-animevideov3";
+
+    // cut and prepare one episode, then copy it into the folder that goes to the cloud server
+    static bool CloudPrep(Ep e, string dir, string cloudDir)
+    {
+        string bn = System.IO.Path.GetFileNameWithoutExtension(e.Path);
+        string work = System.IO.Path.Combine(dir, "_work " + bn);
+        string sigFile = System.IO.Path.Combine(work, "cut.txt");
+        string sig = "v4|" + F(e.OpS) + "|" + F(e.OpE) + "|" + F(e.EdS);
+        if (Directory.Exists(work) && (!File.Exists(sigFile) || File.ReadAllText(sigFile) != sig)) Directory.Delete(work, true);
+        Directory.CreateDirectory(work);
+        File.WriteAllText(sigFile, sig);
+        string temp = System.IO.Path.Combine(work, "prep720.mp4");
+        string up = System.IO.Path.Combine(cloudDir, bn + ".mp4");
+        e.Status = "prep"; e.P = 0;
+        if (!(File.Exists(temp) && Math.Abs(DurationOf(temp) - Expected(e)) <= 3))
+        {
+            S.Add("[" + e.Name + "]  OP " + (e.OpS >= 0 ? T(e.OpS) + "-" + T(e.OpE) : (e.OpKept ? "kept" : "none")) + "  ED " + (e.EdS >= 0 ? T(e.EdS) + "-end" : "none"));
+            if (File.Exists(up)) File.Delete(up);
+            bool ok = Prep(e, temp, prepGpu);
+            if (S.StopReq) return false;
+            if (!ok && prepGpu) { S.Add("GPU not available for preparing - using CPU"); prepGpu = false; ok = Prep(e, temp, false); }
+            if (S.StopReq) return false;
+            if (!ok) { S.Add("Failed while cutting/preparing."); return false; }
+        }
+        if (!File.Exists(up) || new FileInfo(up).Length != new FileInfo(temp).Length) File.Copy(temp, up, true);
+        return true;
+    }
 
     static bool DoEpisode(Ep e, string dir, string outF, List<Ep> eps, ref long framesDoneRun, Stopwatch runClock)
     {
@@ -809,11 +863,11 @@ public static class Engine
         // names like "EP 72 FHD": use the first number in the name
         string fa = System.IO.Path.GetFileNameWithoutExtension(eps[0].Path);
         Match na = Regex.Match(fa, @"^(.*?)(\d{1,4})(?!\d)");
-        int nb = EpisodeNumber(System.IO.Path.GetFileNameWithoutExtension(eps[eps.Count - 1].Path));
-        if (na.Success && nb >= 0)
+        Match nb = Regex.Match(System.IO.Path.GetFileNameWithoutExtension(eps[eps.Count - 1].Path), @"(\d{1,4})(?!\d)");
+        if (na.Success && nb.Success)
         {
             string pre = na.Groups[1].Value.Trim().TrimEnd('-', '_', '.').Trim();
-            return (pre.Length > 0 ? pre + " " : "") + na.Groups[2].Value + " to " + nb + " - ALL 1440p.mp4";
+            return (pre.Length > 0 ? pre + " " : "") + na.Groups[2].Value + " to " + nb.Groups[1].Value + " - ALL 1440p.mp4";
         }
         return "ALL EPISODES 1440p.mp4";
     }
@@ -978,7 +1032,7 @@ public static class Server
         if (Environment.GetEnvironmentVariable("EPISODE_STUDIO_AUTOSTART") == "1" && Directory.Exists(S.Folder))
         {
             Console.WriteLine("  Auto-start: working on " + S.Folder);
-            Engine.Start(true, true, true, 2, "");
+            Engine.Start(true, true, true, 2, "", false);
         }
         while (true)
         {
@@ -1031,14 +1085,15 @@ public static class Server
                 Dictionary<string, string> q = Form(bodyS);
                 if (!S.Running && Directory.Exists(S.Folder))
                     Engine.Start(Get(q, "cutop", "1") == "1", Get(q, "cuted", "1") == "1", Get(q, "join", "1") == "1",
-                                 int.Parse(Get(q, "workers", "2"), IC), Get(q, "keepop", ""));
+                                 int.Parse(Get(q, "workers", "2"), IC), Get(q, "keepop", ""), Get(q, "cloud", "0") == "1");
                 Thread.Sleep(300);
                 SendJson(ns); return;
             }
             if (method == "POST" && path == "/api/stop") { Engine.RequestStop(); Thread.Sleep(500); SendJson(ns); return; }
             if (method == "POST" && path == "/api/open")
             {
-                string d = File.Exists(S.Joined) ? System.IO.Path.GetDirectoryName(S.Joined) : (Directory.Exists(S.OutDir) ? S.OutDir : S.Folder);
+                string cd = System.IO.Path.Combine(S.Folder, Engine.CLOUDNAME);
+                string d = (S.Cloud && Directory.Exists(cd)) ? cd : File.Exists(S.Joined) ? System.IO.Path.GetDirectoryName(S.Joined) : (Directory.Exists(S.OutDir) ? S.OutDir : S.Folder);
                 if (Directory.Exists(d)) { try { Process.Start("explorer.exe", "\"" + d + "\""); } catch { } }
                 SendJson(ns); return;
             }
@@ -1110,7 +1165,8 @@ public static class Server
               .Append(",\"cuted\":").Append(S.CutEd ? "true" : "false")
               .Append(",\"join\":").Append(S.Join ? "true" : "false")
               .Append(",\"workers\":").Append(S.Workers)
-              .Append(",\"keepop\":").Append(J(S.KeepOp)).Append("}");
+              .Append(",\"keepop\":").Append(J(S.KeepOp))
+              .Append(",\"cloud\":").Append(S.Cloud ? "true" : "false").Append("}");
             sb.Append(",\"eps\":[");
             for (int i = 0; i < S.Eps.Count; i++)
             {
