@@ -194,6 +194,7 @@ def main():
     ap.add_argument("--batch", type=int, default=4, help="frames per GPU step (default 4)")
     ap.add_argument("--stop-when-done", action="store_true",
                     help="on RunPod: stop this Pod when finished, so the GPUs are no longer billed (files in /workspace stay)")
+    ap.add_argument("--keep-running", action="store_true", help="do not stop the Pod when finished")
     a = ap.parse_args()
 
     if not os.path.exists(MODEL):
@@ -205,7 +206,7 @@ def main():
             for f in names if not os.path.exists(os.path.join(a.out_dir, os.path.splitext(f)[0] + ".mp4"))]
     print(f"{len(names)} episodes, {len(names) - len(todo)} already done, {len(todo)} to upscale.", flush=True)
     if not todo:
-        stop_pod(a.stop_when_done)
+        stop_pod(a.stop_when_done and not a.keep_running)
         return
 
     import torch
@@ -228,7 +229,7 @@ def main():
         p.join()
     ok = sum(os.path.exists(d) for _, d in todo)
     print(f"Finished: {ok} of {len(todo)} episodes in {(time.time() - t0) / 60:.1f} min. Output: {a.out_dir}", flush=True)
-    stop_pod(a.stop_when_done)
+    stop_pod(a.stop_when_done and not a.keep_running)
 
 
 def stop_pod(wanted):
