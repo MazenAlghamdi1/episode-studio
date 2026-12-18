@@ -26,6 +26,10 @@ Keep the black console window open while it works; you can minimise it. Closing 
 
 On the first run Windows may show "Windows protected your PC". Choose **More info → Run anyway**. This happens for any script downloaded from the internet. The whole tool is readable source in this repository.
 
+## Updates on your phone
+
+Turn on **Updates on my phone** and scan the code it shows. Every finished episode, an hourly progress line and the end of the run show up on your phone, wherever you are. The updates go through [ntfy](https://ntfy.sh), a free notification service: open the link in the phone's browser, or install the ntfy app and subscribe to the same name to get notifications. The name is random and made on your PC, and the updates hold only episode names and progress.
+
 ## Upscaling in the cloud
 
 Upscaling is the slow part, so it can run on rented cloud GPUs instead (RunPod, Vast.ai or any Linux machine with NVIDIA GPUs). The cutting and the joining still happen on your PC.

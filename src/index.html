@@ -67,6 +67,11 @@
   .keep input:disabled{opacity:.45}
   .keep>span{white-space:nowrap}
   .keep small{color:var(--dim);font-size:13px}
+  .phone{display:flex;gap:16px 22px;align-items:center;flex-wrap:wrap;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
+  .phone .how{flex:1;min-width:220px;color:var(--dim);font-size:13.5px}
+  .phone .how a{color:var(--accent);word-break:break-all}
+  .phone #qr{background:#fff;padding:8px;border-radius:10px;line-height:0}
+  .phone #qr img,.phone #qr canvas{width:112px;height:112px}
   .speed{display:flex;align-items:center;gap:10px;margin-left:auto}
   .seg{display:flex;background:var(--bg);border-radius:10px;padding:3px}
   .seg button{width:34px;height:28px;border-radius:8px;font-weight:700;color:var(--dim)}
@@ -169,6 +174,12 @@
         <small>For an opening you like. Use ranges and commas, like 54-77, 90.</small>
       </label>
     </div>
+    <div class="phone">
+      <label class="tog"><input type="checkbox" id="o-phone"><span class="box"></span>Updates on my phone</label>
+      <div class="how" id="phone-how" hidden>Scan the code with your phone, or open <a id="phone-link" target="_blank" rel="noopener"></a>. For notifications, install the free <b>ntfy</b> app and subscribe to the same name. Every finished episode and an hourly update show up there, from anywhere.</div>
+      <div id="qr" hidden></div>
+      <button id="phone-test" class="btn-line" hidden>Send a test</button>
+    </div>
   </section>
 
   <section class="card hero" aria-live="polite">
@@ -202,6 +213,7 @@
 </main>
 <div class="gone" id="gone">The tool is closed. Run the tool file again to continue.</div>
 
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 let S = null, workers = 2, busy = false;
@@ -263,6 +275,15 @@ function render(){
     b.setAttribute("aria-pressed", String(+b.dataset.w === (running ? S.opts.workers : workers))); });
   if(running){ $("#o-op").checked=S.opts.cutop; $("#o-ed").checked=S.opts.cuted; $("#o-join").checked=S.opts.join; $("#o-cloud").checked=!!S.opts.cloud; }
 
+  if(S.phone){
+    $("#o-phone").checked = S.phone.on;
+    for(const id of ["#phone-how","#qr","#phone-test"]) $(id).hidden = !S.phone.on;
+    if(S.phone.on && $("#phone-link").textContent !== S.phone.url){
+      $("#phone-link").textContent = S.phone.url; $("#phone-link").href = S.phone.url;
+      $("#qr").innerHTML = "";
+      try{ new QRCode($("#qr"), {text:S.phone.url, width:224, height:224}); }catch(e){ $("#qr").hidden = true; }
+    }
+  }
   const n = S.eps.length, done = S.eps.filter(e=>e.status==="done").length;
   const cur = S.eps.findIndex(e=>ST[e.status] && ST[e.status][1]==="now");
   let line;
@@ -357,6 +378,8 @@ $("#go").onclick = async () => {
   } finally { busy=false; render(); }
 };
 $("#open").onclick = () => api("/api/open","");
+$("#o-phone").onchange = async () => { S = await api("/api/phone", "on=" + (+$("#o-phone").checked)); render(); };
+$("#phone-test").onclick = async () => { const b=$("#phone-test"); b.disabled=true; b.textContent="Sent"; await api("/api/phone","test=1"); setTimeout(()=>{ b.disabled=false; b.textContent="Send a test"; }, 3000); };
 $("#play").onclick = () => api("/api/play","");
 document.querySelectorAll(".seg button").forEach(b => b.onclick = () => { workers = +b.dataset.w; render(); });
 $("#o-op").addEventListener("change", render);

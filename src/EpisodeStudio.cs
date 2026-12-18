@@ -69,6 +69,101 @@ public static class S
     }
 }
 
+// Updates to the phone through ntfy (https://ntfy.sh): open the topic's page or the ntfy app on the
+// phone, and every finished episode and an hourly progress line show up there, from anywhere.
+public static class Phone
+{
+    public static bool On;
+    public static string Topic = "";
+    static string file;
+    static readonly object L = new object();
+
+    public static void Load(string dir)
+    {
+        try
+        {
+            Directory.CreateDirectory(dir);
+            file = System.IO.Path.Combine(dir, "phone.txt");
+            if (File.Exists(file))
+            {
+                string[] a = File.ReadAllText(file).Split('\n');
+                On = a.Length > 0 && a[0].Trim() == "on";
+                if (a.Length > 1) Topic = a[1].Trim();
+            }
+        }
+        catch { }
+        if (!Regex.IsMatch(Topic, "^[A-Za-z0-9_-]{12,64}$"))
+        {
+            byte[] r = new byte[9];
+            new Random(Guid.NewGuid().GetHashCode()).NextBytes(r);
+            Topic = "episode-studio-" + BitConverter.ToString(r).Replace("-", "").ToLowerInvariant();
+            Save();
+        }
+    }
+
+    public static void Set(bool on) { On = on; Save(); }
+
+    static void Save()
+    {
+        try { if (file != null) File.WriteAllText(file, (On ? "on" : "off") + "\n" + Topic + "\n"); } catch { }
+    }
+
+    public static string Url { get { return "https://ntfy.sh/" + Topic; } }
+
+    public static void Send(string msg) { Send(msg, false); }
+
+    public static void Send(string msg, bool force)
+    {
+        if ((!On && !force) || string.IsNullOrEmpty(Topic)) return;
+        ThreadPool.QueueUserWorkItem(delegate (object o)
+        {
+            lock (L)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    try
+                    {
+                        ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;  // TLS 1.2
+                        using (WebClient w = new WebClient())
+                        {
+                            w.Headers.Add("Title", "Episode Studio");
+                            w.Headers.Add("Tags", "tv");
+                            w.UploadData(Url, "POST", Encoding.UTF8.GetBytes(msg));
+                        }
+                        return;
+                    }
+                    catch { Thread.Sleep(5000); }
+                }
+            }
+        });
+    }
+
+    public static string Left()
+    {
+        double m = S.Eta;
+        if (m <= 0) return "";
+        int h = (int)(m / 60), r = (int)Math.Round(m % 60);
+        return " About " + (h > 0 ? h + " h " : "") + r + " min left.";
+    }
+
+    public static string Progress()
+    {
+        lock (S.L)
+        {
+            int n = S.Eps.Count, done = 0;
+            Ep cur = null;
+            foreach (Ep e in S.Eps)
+            {
+                if (e.Status == "done") done++;
+                else if (cur == null && (e.Status == "prep" || e.Status == "split" || e.Status == "upscale" || e.Status == "assemble")) cur = e;
+            }
+            string s = done + " of " + n + " ready.";
+            if (cur != null) s = cur.Name + ": " + (cur.PartsTotal > 0 ? "part " + cur.PartsDone + " of " + cur.PartsTotal : cur.Status) + ". " + s;
+            return s + Left();
+        }
+    }
+}
+
 public static class Engine
 {
     public static string FF, FP, V2X, GPU;
@@ -332,10 +427,14 @@ public static class Engine
         {
             Awake(true);
             Clock.Reset(); Clock.Start(); EtaGuess = true;
+            Phone.Send("Started: " + S.Eps.Count + " episodes.");
+            System.Threading.Timer hourly = new System.Threading.Timer(delegate (object o) { Phone.Send(Phone.Progress()); }, null, 3600000, 3600000);
             try { RunAll(); }
-            catch (Exception ex) { S.Add("ERROR: " + ex.Message); lock (S.L) { S.Phase = "error"; S.Msg = ""; } }
+            catch (Exception ex) { S.Add("ERROR: " + ex.Message); lock (S.L) { S.Phase = "error"; S.Msg = ""; } Phone.Send("Stopped by an error: " + ex.Message); }
             finally
             {
+                hourly.Dispose();
+                if (S.StopReq) Phone.Send("Paused. " + Phone.Progress().Replace(Phone.Left(), "") + " Press Continue to carry on.");
                 Awake(false);
                 lock (S.L)
                 {
@@ -454,12 +553,15 @@ public static class Engine
             if (S.StopReq) return;
             if (ok) { e.Status = "done"; e.P = 1; }
             else { e.Status = "failed"; failed++; }
+            if (ok) Phone.Send(e.Name + " is ready. " + Phone.Progress());
+            else Phone.Send(e.Name + " FAILED. The others carry on. " + Phone.Progress());
         }
 
         if (S.Cloud)
         {
             S.Add(sent + " episode(s) ready in \"" + CLOUDNAME + "\". Upload that folder to the cloud server, then put what it makes into \"" + OUTNAME + "\" and press Start again.");
             lock (S.L) { S.Phase = "cloud"; if (failed > 0) S.Msg = "failed"; }
+            Phone.Send(sent + " episodes are ready for the cloud.");
             return;
         }
 
@@ -504,6 +606,7 @@ public static class Engine
             if (failed > 0) S.Msg = "failed";
         }
         S.Add("Finished. Failed: " + failed);
+        Phone.Send("All done!" + (S.Joined.Length > 0 ? " Joined video: " + System.IO.Path.GetFileName(S.Joined) : "") + (failed > 0 ? " (" + failed + " failed)" : ""));
     }
 
     static double Expected(Ep e)
@@ -1006,6 +1109,7 @@ public static class Server
         try { Console.OutputEncoding = Encoding.UTF8; } catch { }
         if (args.Length < 4) { Console.WriteLine("usage: EpisodeStudio <ffmpeg> <ffprobe> <video2x> <gpu> [folder]"); return 2; }
         Engine.FF = args[0]; Engine.FP = args[1]; Engine.V2X = args[2]; Engine.GPU = args[3];
+        try { Phone.Load(Path.GetDirectoryName(Path.GetDirectoryName(Path.GetFullPath(Engine.V2X)))); } catch { Phone.Load(Path.GetTempPath()); }
         Page = Convert.FromBase64String(PageData.B64);
 
         string folder = args.Length > 4 ? args[4].Trim().Trim('"') : "";
@@ -1071,6 +1175,13 @@ public static class Server
 
             if (method == "GET" && (path == "/" || path.StartsWith("/?"))) { Send(ns, "text/html; charset=utf-8", Page); return; }
             if (path == "/api/state") { SendJson(ns); return; }
+            if (method == "POST" && path == "/api/phone")
+            {
+                Dictionary<string, string> q = Form(bodyS);
+                if (q.ContainsKey("on")) Phone.Set(q["on"] == "1");
+                if (q.ContainsKey("test")) Phone.Send("Test from Episode Studio. Updates will show up here." + (S.Running ? " " + Phone.Progress() : ""), true);
+                SendJson(ns); return;
+            }
             if (method == "POST" && path == "/api/pick")
             {
                 if (!S.Running)
@@ -1166,7 +1277,8 @@ public static class Server
               .Append(",\"join\":").Append(S.Join ? "true" : "false")
               .Append(",\"workers\":").Append(S.Workers)
               .Append(",\"keepop\":").Append(J(S.KeepOp))
-              .Append(",\"cloud\":").Append(S.Cloud ? "true" : "false").Append("}");
+              .Append(",\"cloud\":").Append(S.Cloud ? "true" : "false").Append("}")
+              .Append(",\"phone\":{\"on\":").Append(Phone.On ? "true" : "false").Append(",\"url\":").Append(J(Phone.Url)).Append("}");
             sb.Append(",\"eps\":[");
             for (int i = 0; i < S.Eps.Count; i++)
             {
